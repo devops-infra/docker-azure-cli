@@ -1,4 +1,8 @@
-FROM alpine:3.24.1
+# check=skip=InvalidDefaultArgInFrom
+
+# The build tasks supply this required argument from alpine-version.txt.
+ARG ALPINE_VERSION
+FROM alpine:${ALPINE_VERSION}
 
 ENV PIP_BREAK_SYSTEM_PACKAGES=1
 
