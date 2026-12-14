@@ -226,6 +226,10 @@ tasks:
         cmd+=(--tag '{{.GITHUB_NAME}}:{{.LATEST_TAG}}')
         cmd+=(.)
         "${cmd[@]}"
+        # Shared workflows run the exact-version container test after this task.
+        if [ -n "${GITHUB_ENV:-}" ]; then
+          printf 'ALPINE_VERSION=%s\n' "$alpine_version" >> "$GITHUB_ENV"
+        fi
 
   docker:push:inspect:
     desc: Inspect the pushed exact-tag image
@@ -414,7 +418,6 @@ tasks:
         if [ -n "${GITHUB_ENV:-}" ]; then
           echo "VERSION_TAG=$version_tag" >> "$GITHUB_ENV"
           echo "VERSION_BRANCH=$version_branch" >> "$GITHUB_ENV"
-          echo "ALPINE_VERSION=$alpine_version" >> "$GITHUB_ENV"
         fi
 
   git:get-pr-template:

@@ -107,11 +107,6 @@ jobs:
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Export Alpine version for container tests
-        run: |
-          version="$(task scripts:alpine:version)"
-          echo "ALPINE_VERSION=$version" >> "$GITHUB_ENV"
-
       - name: Get test image ref
         id: cst-image
         if: steps.cst-configs.outputs.has_tests == 'true'
