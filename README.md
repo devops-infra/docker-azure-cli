@@ -45,6 +45,8 @@ This image intentionally does not include:
 - Terragrunt
 
 ## Validation
+The Alpine base, APK package updates, and exact container test share the pin in `alpine-version.txt`.
+`task dependency:update` updates the pin before refreshing APK packages.
 Container Structure Tests for this repository are run with [`devops-infra/action-container-structure-test@v1`](https://github.com/devops-infra/action-container-structure-test), and the local `task test:structure` helper uses the same published runtime image.
 CI candidate images use the shared suffix tag format: `<version>-test`.
 
@@ -54,6 +56,8 @@ Build the image for the local host platform:
 ```bash
 task docker:build
 ```
+
+For a direct Docker build, pass `--build-arg "ALPINE_VERSION=$(cat alpine-version.txt)"`.
 
 Push the multi-arch image to Docker Hub and GHCR:
 

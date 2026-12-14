@@ -128,6 +128,11 @@ jobs:
             docker pull "$image"
           done
 
+      - name: Export Alpine version for container tests
+        run: |
+          version="$(task scripts:alpine:version)"
+          echo "ALPINE_VERSION=$version" >> "$GITHUB_ENV"
+
       - name: Run container-structure-tests
         uses: devops-infra/action-container-structure-test@v1
         with:

@@ -127,6 +127,8 @@ tasks:
         set -eu
         docker buildx create --use >/dev/null 2>&1 || true
         cmd=(docker buildx build --platform '{{.PLATFORMS_LOCAL}}' --load --file '{{.DOCKERFILE}}')
+        alpine_version="$(task scripts:alpine:version)"
+        cmd+=(--build-arg "ALPINE_VERSION=$alpine_version")
         cmd+=(--build-arg "AZ_VERSION={{.VERSION_FULL}}")
         cmd+=(--label "org.label-schema.schema-version=1.0")
         cmd+=(--label "org.label-schema.build-date={{.BUILD_DATE}}")
@@ -171,6 +173,8 @@ tasks:
         set -eu
         docker buildx create --use >/dev/null 2>&1 || true
         cmd=(docker buildx build --platform '{{.PLATFORMS}}' --push --file '{{.DOCKERFILE}}')
+        alpine_version="$(task scripts:alpine:version)"
+        cmd+=(--build-arg "ALPINE_VERSION=$alpine_version")
         cmd+=(--build-arg "AZ_VERSION={{.VERSION_FULL}}")
         cmd+=(--annotation 'index:org.label-schema.schema-version=1.0')
         cmd+=(--annotation 'index:org.label-schema.build-date={{.BUILD_DATE}}')
@@ -234,7 +238,9 @@ tasks:
       - |
         set -eu
         image="${IMAGE:-{{.DOCKER_NAME}}:{{.EXACT_TAG}}}"
+        alpine_version="$(task scripts:alpine:version)"
         docker run --rm \
+          -e ALPINE_VERSION="$alpine_version" \
           -e INPUT_IMAGE="$image" \
           -e INPUT_CONFIG=tests/docker/azure.yml \
           -e INPUT_PULL=false \
@@ -243,79 +249,33 @@ tasks:
           -w /work \
           devopsinfra/action-container-structure-test:v1
 
+  alpine:version:
+    desc: Read and validate the shared Alpine pin
+    cmds:
+      - |
+        version="$(cat alpine-version.txt)" || exit 1
+        if [ "$(printf '%s\n' "$version" | wc -l)" -ne 1 ] ||
+          ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+          echo "ERROR: Expected a single Alpine version (x.y.z) in alpine-version.txt" >&2
+          exit 1
+        fi
+        printf '%s\n' "$version"
+
   alpine:update:
-    desc: Update Alpine base image references and VERSION_ID test expectations
+    desc: Update the shared Alpine pin from the stable release feed
     cmds:
       - |
         set -eu
-        if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-          echo "INFO: Not in a git repository; nothing to update"
-          exit 0
-        fi
-
-        mkdir -p .tmp
-        tracked_files=".tmp/alpine-update-files.txt"
-        relevant_files=".tmp/alpine-update-relevant.txt"
-        git ls-files > "$tracked_files"
-        grep -E '(^|/)(Dockerfile[^/]*|[^/]+\.sh|\.github/workflows/.*\.ya?ml|tests/.*\.ya?ml)$' "$tracked_files" > "$relevant_files" || true
-
-        if [ ! -s "$relevant_files" ]; then
-          echo "INFO: No tracked Alpine-related source files found; nothing to update"
-          exit 0
-        fi
-
-        latest_feed="$(curl -fsSL https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86_64/latest-releases.yaml)"
-        latest_alpine="$(printf '%s\n' "$latest_feed" | awk '/^  version:/ {print $2}' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"
-        if [ -z "$latest_alpine" ]; then
-          echo "ERROR: Could not resolve latest Alpine release"
+        current="$(task scripts:alpine:version)"
+        feed="$(curl -fsSL https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86_64/latest-releases.yaml)"
+        version="$(printf '%s\n' "$feed" | awk '/^  version:/ {print $2}' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"
+        if [ -z "$version" ]; then
+          echo "ERROR: Could not resolve latest Alpine release" >&2
           exit 1
         fi
-        escaped_alpine="$(printf '%s' "$latest_alpine" | sed 's/\./\\\\./g')"
-
-        found_refs=0
-        while IFS= read -r file; do
-          [ -n "$file" ] || continue
-          if grep -Eq 'alpine:[0-9]+\.[0-9]+\.[0-9]+|expectedOutput:[[:space:]]*\[VERSION_ID=[0-9]+(\\?\.[0-9]+){2}\]' "$file"; then
-            found_refs=1
-            break
-          fi
-        done < "$relevant_files"
-
-        if [ "$found_refs" -eq 0 ]; then
-          echo "INFO: No Alpine version references found in tracked source files; nothing to update"
-          exit 0
-        fi
-
-        updated=0
-        while IFS= read -r file; do
-          [ -n "$file" ] || continue
-          before_file=".tmp/alpine-update-before"
-          cp "$file" "$before_file"
-          perl -0pi -e 's/alpine:\d+\.\d+\.\d+/alpine:'"$latest_alpine"'/g' "$file"
-          if printf '%s\n' "$file" | grep -Eq '^tests/.*\.ya?ml$'; then
-            perl -0pi -e 's/expectedOutput:\s*\[VERSION_ID=\d+(?:\\?\.\d+){2}\]/expectedOutput: [VERSION_ID='"$escaped_alpine"']/g' "$file"
-          fi
-          if ! cmp -s "$file" "$before_file"; then
-            echo "UPDATE: Alpine references in $file -> $latest_alpine"
-            updated=1
-          fi
-        done < "$relevant_files"
-        rm -f .tmp/alpine-update-before
-
-        if xargs grep -En 'expectedOutput:[[:space:]]*\[VERSION_ID=[0-9]+\.[0-9]+\.[0-9]+\]' < "$relevant_files" >/dev/null 2>&1; then
-          echo "ERROR: Found unescaped VERSION_ID expectations after update"
-          xargs grep -En 'expectedOutput:[[:space:]]*\[VERSION_ID=[0-9]+\.[0-9]+\.[0-9]+\]' < "$relevant_files" || true
-          exit 1
-        fi
-
-        if xargs grep -En 'alpine:[0-9]+\\\.[0-9]+\\\.[0-9]+' < "$relevant_files" >/dev/null 2>&1; then
-          echo "ERROR: Found escaped Alpine image tags after update"
-          xargs grep -En 'alpine:[0-9]+\\\.[0-9]+\\\.[0-9]+' < "$relevant_files" || true
-          exit 1
-        fi
-
-        if [ "$updated" -eq 0 ]; then
-          echo "INFO: Alpine references already up to date"
+        if [ "$current" != "$version" ] && [ "$(printf '%s\n' "$current" "$version" | sort -V | tail -1)" = "$version" ]; then
+          printf '%s\n' "$version" > alpine-version.txt
+          echo "UPDATE: Alpine $current -> $version"
         fi
 
   packages:update:
@@ -328,31 +288,8 @@ tasks:
           exit 0
         fi
 
-        base_image="$(awk '
-          toupper($1) == "FROM" {
-            i = 2
-            while (i <= NF && $i ~ /^--/) {
-              i++
-            }
-            if (i <= NF) {
-              image = $i
-            }
-          }
-          END {
-            if (image != "") {
-              print image
-            }
-          }
-        ' Dockerfile)"
-
-        case "$base_image" in
-          alpine:*) ;;
-          *) echo "INFO: Base image is '$base_image', not Alpine; nothing to update"; exit 0 ;;
-        esac
-
-        alpine_line="${base_image#alpine:}"
-        alpine_minor="$(printf '%s' "$alpine_line" | awk -F. '{print $1 "." $2}')"
-        alpine_repo="v${alpine_minor}"
+        alpine_version="$(task scripts:alpine:version)"
+        alpine_repo="v${alpine_version%.*}"
         arch="x86_64"
 
         normalize_minor() {
@@ -465,6 +402,10 @@ tasks:
 
         version_tag=""
         [ "$current" = "$az_latest" ] || version_tag="$version_tag az-$az_latest"
+        alpine_version="$(task scripts:alpine:version)"
+        if ! git diff --quiet HEAD -- alpine-version.txt; then
+          version_tag="$version_tag alpine-$alpine_version"
+        fi
         if ! git diff --quiet -- alpine-packages.txt 2>/dev/null; then
           version_tag="$version_tag alpine-packages"
         fi
@@ -473,6 +414,7 @@ tasks:
         if [ -n "${GITHUB_ENV:-}" ]; then
           echo "VERSION_TAG=$version_tag" >> "$GITHUB_ENV"
           echo "VERSION_BRANCH=$version_branch" >> "$GITHUB_ENV"
+          echo "ALPINE_VERSION=$alpine_version" >> "$GITHUB_ENV"
         fi
 
   git:get-pr-template:
