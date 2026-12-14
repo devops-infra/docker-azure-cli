@@ -1,6 +1,6 @@
 bash~=5.3
-ca-certificates~=20260909-r0
+ca-certificates~=20261020-r0
 jq~=1.8
 libc6-compat~=1.1
-py3-pip~=26.1
+py3-pip~=26.2
 python3~=3.14

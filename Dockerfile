@@ -1,8 +1,8 @@
-FROM alpine:3.24.1
+FROM alpine:3.25.0
 
 ENV PIP_BREAK_SYSTEM_PACKAGES=1
 
-ARG AZ_VERSION=2.90.0
+ARG AZ_VERSION=2.94.1
 
 COPY alpine-packages.txt /tmp/alpine-packages.txt
 

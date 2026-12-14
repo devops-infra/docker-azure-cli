@@ -4,13 +4,13 @@ commandTests:
   - name: Alpine version
     command: cat
     args: [/etc/os-release]
-    expectedOutput: [VERSION_ID=3\.24\.1]
+    expectedOutput: [VERSION_ID=3\.25\.0]
 
   - name: Azure CLI exact version
     command: bash
     args:
       - -lc
-      - test "$(az version --output json | jq -r '."azure-cli"')" = "2.90.0"
+      - test "$(az version --output json | jq -r '."azure-cli"')" = "2.94.1"
 
   - name: Runtime tools smoke tests
     command: bash
